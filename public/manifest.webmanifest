@@ -1,0 +1,16 @@
+{
+  "name": "Hotel Manager",
+  "short_name": "Hotel Manager",
+  "description": "Hotel management, restaurant and bar POS, stock and purchasing. Works offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#11191f",
+  "theme_color": "#0d5c63",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

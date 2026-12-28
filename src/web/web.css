@@ -1,0 +1,13 @@
+/* Phone and small-tablet adjustments, loaded by the web build only. */
+@media (max-width: 1023px) {
+  html, body, #root { height: 100%; }
+  .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+}
+@media (max-width: 640px) {
+  main .grid.grid-cols-2:not(.keep-cols), main .grid.grid-cols-3, main .grid.grid-cols-4, main .grid.grid-cols-5, main .grid.grid-cols-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main .grid > [class*="col-span-"] { grid-column: 1 / -1; }
+  [role="dialog"], .modal-panel { max-width: 100vw; }
+  input, select, textarea { font-size: 16px; }
+  table { font-size: 13px; }
+}
+@media (max-width: 420px) { button { white-space: normal; } }

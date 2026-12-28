@@ -1,0 +1,33 @@
+@import 'tailwindcss';
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-sans/700.css';
+@source "./";
+
+@theme {
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --color-ink-50: #f4f7f8; --color-ink-100: #e8eef1; --color-ink-200: #d3dde2; --color-ink-300: #b0bec7; --color-ink-400: #7f919d;
+  --color-ink-500: #5b6b76; --color-ink-600: #435360; --color-ink-700: #2f3e49; --color-ink-800: #1d2a34; --color-ink-900: #11191f;
+  --color-lagoon-50: #e9f6f5; --color-lagoon-100: #cdeae8; --color-lagoon-200: #9bd6d2; --color-lagoon-400: #3fa6a3; --color-lagoon-500: #1a8a8a;
+  --color-lagoon-600: #0d6f73; --color-lagoon-700: #0d5c63; --color-lagoon-800: #0b4a50; --color-lagoon-900: #08383d;
+  --color-brass-50: #fbf6e9; --color-brass-100: #f5e9c4; --color-brass-400: #d3a53c; --color-brass-500: #b88a24; --color-brass-600: #96701a;
+  --color-danger: #c0392b; --color-ok: #1e8e5a; --color-warn: #c77d0a;
+}
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-ink-50); color: var(--color-ink-900); font-family: var(--font-sans); font-size: 14px; -webkit-font-smoothing: antialiased; }
+* { scrollbar-width: thin; scrollbar-color: var(--color-ink-300) transparent; }
+input[type=number]::-webkit-inner-spin-button { display: none; }
+@media print { .no-print { display: none !important; } }
+
+/* ---- Touch screens ---- */
+body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button, [role=tab], select, label { -webkit-user-select: none; user-select: none; }
+html.touch-ui { font-size: 17px; }
+html.touch-ui button, html.touch-ui [role=tab], html.touch-ui select,
+html.touch-ui input:not([type=checkbox]):not([type=radio]):not([type=file]) { min-height: 46px; }
+html.touch-ui input[type=checkbox], html.touch-ui input[type=radio] { width: 22px; height: 22px; }
+html.touch-ui td, html.touch-ui th { padding-top: 0.8rem; padding-bottom: 0.8rem; }
+html.touch-ui nav a { min-height: 48px; }
+html.touch-ui .touch-target { min-height: 46px; min-width: 46px; }
+html.touch-ui ::-webkit-scrollbar { width: 14px; height: 14px; }

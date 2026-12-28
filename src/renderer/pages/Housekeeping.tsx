@@ -1,0 +1,32 @@
+import { useState } from 'react';
+import { Sparkles, SprayCan, Wrench, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useQuery } from '@/lib/hooks';
+import { dt } from '@/lib/format';
+import { useAction, useAuth } from '@/lib/providers';
+import { Button, Card, DataTable, Empty, ErrorBox, Field, Modal, PageHeader, Spinner, StatusBadge, Tabs, Textarea, cn } from '@/components/ui';
+
+export function HousekeepingPage() {
+  const { can } = useAuth(); const upd = can('housekeeping.update'); const { run } = useAction(); const [tab, setTab] = useState('board'); const [filter, setFilter] = useState('');
+  const board = useQuery(() => api('housekeeping.board'), []); const hist = useQuery(() => api('housekeeping.history'), [tab], { enabled: tab === 'history' }); const [issue, setIssue] = useState<any>(null);
+  const set = async (room: any, status: string) => { await run(() => api('housekeeping.setStatus', { room_id: room.id, status }), `Room ${room.number} marked ${status === 'available' ? 'clean' : status}.`); void board.reload(); };
+  const rooms = (board.data ?? []).filter((r: any) => !filter || r.status === filter); const dirty = (board.data ?? []).filter((r: any) => r.status === 'dirty').length;
+  return (<div><PageHeader title="Housekeeping" sub={`${dirty} room${dirty === 1 ? '' : 's'} need cleaning`} />
+    <Tabs value={tab} onChange={setTab} tabs={[{ id: 'board', label: 'Room board' }, { id: 'issues', label: 'Maintenance issues', count: (board.data ?? []).reduce((n: number, r: any) => n + r.open_items.filter((i: any) => i.kind === 'issue').length, 0) }, { id: 'history', label: 'Activity' }]} />
+    <div className="mt-4">{board.loading && !board.data ? <Spinner /> : board.error ? <ErrorBox message={board.error} onRetry={board.reload} /> : tab === 'board' ? (<div className="space-y-3">
+      <div className="flex flex-wrap gap-2">{['', 'dirty', 'available', 'occupied', 'maintenance'].map((s) => <button key={s} onClick={() => setFilter(s)} className={cn('rounded-full border px-3 py-1 text-xs font-medium capitalize', filter === s ? 'border-lagoon-600 bg-lagoon-700 text-white' : 'border-ink-200 bg-white')}>{s === 'available' ? 'clean' : s || 'All'}</button>)}</div>
+      {!rooms.length ? <Card><Empty title="No rooms" /></Card> : <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">{rooms.map((r: any) => (
+        <Card key={r.id} className={cn('p-3', r.status === 'dirty' && 'border-orange-300 bg-orange-50/40', r.status === 'maintenance' && 'border-red-300 bg-red-50/40')}><div className="flex items-start justify-between"><span className="text-lg font-semibold">{r.number}</span><StatusBadge status={r.status === 'available' ? 'available' : r.status} /></div><div className="text-xs text-ink-500">{r.category_name}</div>{r.guest_name && <div className="truncate text-xs text-lagoon-800">{r.guest_name}</div>}
+          {r.open_items.length > 0 && <div className="mt-1 flex items-center gap-1 text-xs text-orange-700"><AlertTriangle className="h-3 w-3" />{r.open_items.length} open item(s)</div>}
+          {upd && <div className="mt-2 flex flex-wrap gap-1.5">{r.status !== 'occupied' && r.status !== 'available' && <Button size="sm" onClick={() => set(r, 'available')}><Sparkles className="h-3.5 w-3.5" />Clean</Button>}{r.status === 'available' && <Button size="sm" variant="secondary" onClick={() => set(r, 'dirty')}><SprayCan className="h-3.5 w-3.5" />Dirty</Button>}
+            {r.status !== 'occupied' && r.status !== 'maintenance' && <Button size="sm" variant="secondary" onClick={() => set(r, 'maintenance')}><Wrench className="h-3.5 w-3.5" /></Button>}<Button size="sm" variant="ghost" onClick={() => setIssue(r)}>Report</Button></div>}</Card>))}</div>}</div>)
+      : tab === 'issues' ? <Card><DataTable rows={(board.data ?? []).flatMap((r: any) => r.open_items.map((i: any) => ({ ...i, room: r.number })))} rowKey={(i: any) => i.id} empty={<Empty title="No open issues" />} columns={[{ key: 'r', header: 'Room', cell: (i: any) => <b>{i.room}</b> }, { key: 'k', header: 'Type', cell: (i: any) => (i.kind === 'issue' ? 'Maintenance issue' : 'Cleaning task') }, { key: 'n', header: 'Details', cell: (i: any) => i.note }, { key: 'b', header: 'Reported by', cell: (i: any) => i.reporter }, { key: 'd', header: 'When', cell: (i: any) => dt(i.created_at) },
+        { key: 'x', header: '', align: 'right', cell: (i: any) => upd && <Button size="sm" variant="secondary" onClick={async () => { await run(() => api('housekeeping.resolve', i.id), 'Marked resolved.'); void board.reload(); }}><CheckCircle2 className="h-4 w-4" />Resolve</Button> }]} /></Card>
+      : <Card>{hist.loading ? <Spinner /> : <DataTable dense rows={hist.data ?? []} rowKey={(h: any) => h.id} empty={<Empty title="No activity yet" />} columns={[{ key: 'd', header: 'When', cell: (h: any) => dt(h.created_at) }, { key: 'r', header: 'Room', cell: (h: any) => h.room_number }, { key: 'k', header: 'Change', cell: (h: any) => (h.kind === 'issue' ? 'Issue reported' : h.from_status ? `${h.from_status} → ${h.to_status}` : 'Task') }, { key: 'n', header: 'Note', cell: (h: any) => h.note || '—' }, { key: 's', header: 'By', cell: (h: any) => h.staff_name }]} />}</Card>}</div>
+    {issue && <IssueDialog room={issue} onClose={() => setIssue(null)} onDone={() => { setIssue(null); void board.reload(); }} />}</div>);
+}
+function IssueDialog({ room, onClose, onDone }: { room: any; onClose: () => void; onDone: () => void }) {
+  const { run, busy } = useAction(); const [note, setNote] = useState(''); const [block, setBlock] = useState(false);
+  return (<Modal open onClose={onClose} width="max-w-md" title={`Report issue · Room ${room.number}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={note.trim().length < 3} onClick={async () => { const r = await run(() => api('housekeeping.reportIssue', { room_id: room.id, note, block_room: block }), 'Issue reported.'); if (r) onDone(); }}>Report</Button></>}>
+    <div className="space-y-3"><Field label="What is wrong?"><Textarea autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Air conditioner not cooling" /></Field>{room.status !== 'occupied' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />Take the room out of service (under maintenance)</label>}</div></Modal>);
+}
