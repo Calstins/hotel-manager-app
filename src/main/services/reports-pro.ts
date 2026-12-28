@@ -66,7 +66,7 @@ export function runProReport(ctx: Ctx, type: string, from: string, to: string, l
     }
     case 'supplier_balances': {
       const rows = supplierBalances(ctx).map((s: any) => ({ supplier: s.name, phone: s.phone ?? '', invoiced: s.invoiced_kobo, paid: s.paid_kobo, balance: s.balance_kobo }));
-      return { ...base, columns: [T('supplier', 'Supplier'), T('phone', 'Phone'), T('invoiced', 'Goods received', 'money'), T('paid', 'Paid', 'money'), T('balance', 'Owed', 'money')], rows, summary: [{ label: 'Total owed', value: formatNaira(rows.reduce((s: number, r: any) => s + Math.max(0, r.balance), 0)) }] };
+      return { ...base, columns: [T('supplier', 'Supplier'), ...(ctx.user.role === 'owner' ? [T('phone', 'Phone')] : []), T('invoiced', 'Goods received', 'money'), T('paid', 'Paid', 'money'), T('balance', 'Owed', 'money')], rows, summary: [{ label: 'Total owed', value: formatNaira(rows.reduce((s: number, r: any) => s + Math.max(0, r.balance), 0)) }] };
     }
     case 'supplier_payments': {
       const rows = listSupplierPayments(ctx, { from, to }).map((p: any) => ({ date: p.paid_date, number: p.number, supplier: p.supplier_name, po: p.po_number ?? '', method: p.method, amount: p.amount_kobo, status: p.status, by: p.recorded_by_name }));
