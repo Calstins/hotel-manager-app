@@ -178,7 +178,7 @@ export class Kernel {
     h('reservations.cancel', (c, id, r, st) => reservations.cancelReservation(c, id, r, st));
 
     h('stays.checkIn', (c, i) => stays.checkIn(c, i)); h('stays.walkIn', (c, i) => stays.walkIn(c, i)); h('stays.checkoutPreview', (c, id) => stays.checkoutPreview(c, id));
-    h('stays.checkOut', (c, i) => stays.checkOut(c, i)); h('stays.current', (c) => stays.currentStays(c)); h('stays.board', (c) => stays.arrivalsAndDepartures(c));
+    h('stays.checkOut', (c, i) => stays.checkOut(c, i)); h('stays.extend', (c, i) => stays.extendStay(c, i)); h('stays.extendPreview', (c, i) => stays.extendPreview(c, i)); h('stays.current', (c) => stays.currentStays(c)); h('stays.board', (c) => stays.arrivalsAndDepartures(c));
 
     h('billing.invoices', (c, f) => billing.listInvoices(c, f)); h('billing.invoice', (c, id) => billing.getInvoice(c, id)); h('billing.invoiceForReservation', (c, id) => billing.invoiceForReservation(c, id));
     h('guests.stats', (c, id) => loyalty.guestStats(c, id)); h('guests.insights', (c, i) => loyalty.guestInsights(c, i)); h('loyalty.campaigns', (c, all) => loyalty.listCampaigns(c, all)); h('loyalty.save', (c, i) => loyalty.saveCampaign(c, i)); h('loyalty.eligible', (c, id) => loyalty.eligibleCampaigns(c, id)); h('loyalty.apply', (c, i) => loyalty.applyCampaign(c, i));

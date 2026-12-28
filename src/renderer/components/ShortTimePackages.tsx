@@ -23,7 +23,7 @@ function PackageForm({ item, onClose, onSaved }: { item: any | null; onClose: ()
       <MoneyInput label="Price *" value={f.price} onChange={(v) => setF({ ...f, price: v })} />
       <MoneyInput label="Each extra hour (optional)" value={f.extra} onChange={(v) => setF({ ...f, extra: v })} />
       <label className="mt-6 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />Available</label></div>
-    <p className="mt-3 text-xs text-ink-500">The time counts from the moment of check-in. Nobody can change the price at check-in; only a discount can be given. If a guest stays past the end (after 10 minutes of grace), each extra hour started is added at the extra-hour price. Leave it empty to add no charge.</p>
+    <p className="mt-3 text-xs text-ink-500">The time counts from the moment of check-in. Nobody can change the price at check-in; only a discount can be given. If a guest stays past the end (after 10 minutes of grace), each extra hour started is added at the extra-hour price. Leave it empty to add no charge. With an extra-hour price set, reception can also choose a longer time at check-in (for example 3 hours from a 2-hour package) or extend the guest later, and the price is worked out from this amount.</p>
   </Modal>);
 }
 

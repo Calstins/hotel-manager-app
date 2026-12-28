@@ -39,7 +39,9 @@ export function assertRoomFree(ctx: Ctx, roomId: string, from: string, to: strin
   if (room.status === 'maintenance') throw new AppError('ROOM_UNAVAILABLE', `Room ${room.number} is under maintenance.`);
   const clash = blockingReservations(ctx.store, roomId, from, to, excludeId);
   if (clash.length) throw new AppError('DOUBLE_BOOKING', `Room ${room.number} is already booked for those dates (${clash[0].guest_name}, ${clash[0].check_in_date} to ${clash[0].check_out_date}).`, { clash });
-  if (from <= localDate() && room.status === 'occupied') throw new AppError('ROOM_UNAVAILABLE', `Room ${room.number} is currently occupied.`);
+  // A room that is occupied by this very guest (extending a stay) is not "occupied by someone else".
+  const own = excludeId && ctx.store.db.get("SELECT 1 AS x FROM reservations WHERE id=? AND room_id=? AND status='checked_in'", excludeId, roomId);
+  if (from <= localDate() && room.status === 'occupied' && !own) throw new AppError('ROOM_UNAVAILABLE', `Room ${room.number} is currently occupied.`);
 }
 
 export const bookingDiscountText = (kind: any, value: any, reason: any) => `Discount (booking)${kind === 'percent' ? ` ${value / 100}%` : ''}: ${reason ?? ''}`;
@@ -74,7 +76,7 @@ export function updateReservation(ctx: Ctx, id: string, input: unknown) {
     const cur = ctx.store.find('reservations', id);
     if (!cur) throw new AppError('NOT_FOUND', 'Reservation not found.');
     if (!['pending', 'confirmed', 'checked_in'].includes(cur.status)) throw new AppError('CONFLICT', `A ${cur.status.replace('_', ' ')} reservation cannot be edited.`);
-    if (cur.stay_type === 'short_time') throw new AppError('CONFLICT', 'A short-time stay has a fixed time and price and cannot be edited.');
+    if (cur.stay_type === 'short_time') throw new AppError('CONFLICT', 'A short-time stay has a fixed time and price and cannot be edited. To give the guest more time, use Extend on the Check-in / Check-out page.');
     const next = { ...cur, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) } as any;
     if (cur.status === 'checked_in' && (next.room_id !== cur.room_id || next.check_in_date !== cur.check_in_date))
       throw new AppError('CONFLICT', 'For a checked-in guest only the check-out date, rate and notes can change.');

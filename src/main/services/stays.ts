@@ -3,15 +3,15 @@ import type { Ctx } from '../core/context';
 import { requirePerm, parse, authorize, OverrideSchema } from '../core/guard';
 import { AppError } from '../core/errors';
 import { audit } from './audit';
-import { createReservation, DiscountSchema } from './reservations';
+import { createReservation, updateReservation, DiscountSchema, discountKobo } from './reservations';
 import { createGuest } from './guests';
 import { ensureInvoice, getInvoice, recordPayment, totals, closeIfSettled } from './billing';
 import { setRoomStatus } from './rooms';
 import { addDays, diffDays, localDate } from '@shared/dates';
 import { formatNaira, percentOf } from '@shared/money';
 import { getSetting } from './settings';
-import { overtime, GRACE_MINUTES } from './shorttime';
-import { clock } from '@shared/duration';
+import { overtime, GRACE_MINUTES, MAX_MINUTES } from './shorttime';
+import { clock, lenText } from '@shared/duration';
 
 const Deposit = z.object({ method: z.enum(['cash', 'transfer', 'pos', 'other']), amount_kobo: z.number().int().positive(), idempotency_key: z.string().min(8) }).optional();
 
@@ -132,4 +132,75 @@ export function arrivalsAndDepartures(ctx: Ctx) {
     arrivals: ctx.store.db.all(`${base} WHERE r.status IN ('pending','confirmed') AND r.check_in_date<=? ORDER BY r.check_in_date`, today),
     departures: ctx.store.db.all(`${base} WHERE r.status='checked_in' AND r.check_out_date<=? ORDER BY rm.number`, today),
   };
+}
+
+/**
+ * Extending a stay the guest is already in: more nights for a normal stay, more hours for a short-time stay.
+ * The price is never typed in: nights use the guest's agreed rate, hours use the package's price for an extra hour.
+ */
+const ExtendInput = z.object({ reservation_id: z.string(), nights: z.number().int().min(1).max(60).optional(), hours: z.number().int().min(1).max(11).optional(), payment: Deposit });
+const MAX_EXTRA_NIGHTS = 60;
+
+function extensionPlan(ctx: Ctx, reservationId: string, nights?: number, hours?: number) {
+  const { res } = stayState(ctx, reservationId);
+  const short = res.stay_type === 'short_time';
+  if (short) {
+    if (nights != null || hours == null) throw new AppError('VALIDATION', 'For a short-time stay choose the number of extra hours.');
+    const hourly = res.short_extra_kobo ?? 0, newMinutes = res.short_minutes + hours * 60;
+    if (newMinutes > MAX_MINUTES) throw new AppError('VALIDATION', `A short-time stay can be at most 12 hours in total. This guest can have ${Math.max(0, Math.floor((MAX_MINUTES - res.short_minutes) / 60))} more hour(s).`);
+    if (!(hourly > 0)) throw new AppError('VALIDATION', 'This package has no price for extra hours. Ask the owner or a manager to set one, or check the guest out and in again.');
+    const added = hours * hourly, endsAt = new Date(new Date(res.ends_at).getTime() + hours * 3600000).toISOString();
+    const oldTotal = res.expected_total_kobo - (res.discount_kobo ?? 0);
+    return { kind: 'hours' as const, res, hours, hourly_kobo: hourly, added_kobo: added, new_total_kobo: oldTotal + added, new_minutes: newMinutes, new_ends_at: endsAt, max_hours: Math.max(0, Math.floor((MAX_MINUTES - res.short_minutes) / 60)) };
+  }
+  if (hours != null || nights == null) throw new AppError('VALIDATION', 'For a normal stay choose the number of extra nights.');
+  const next = ctx.store.db.get<any>(`SELECT r.check_in_date AS d, g.full_name AS guest FROM reservations r JOIN guests g ON g.id=r.guest_id
+    WHERE r.room_id=? AND r.id<>? AND r.status IN ('pending','confirmed') AND r.check_out_date>? ORDER BY r.check_in_date LIMIT 1`, res.room_id, res.id, res.check_out_date);
+  const maxNights = next ? Math.max(0, Math.min(MAX_EXTRA_NIGHTS, diffDays(res.check_out_date, next.d))) : MAX_EXTRA_NIGHTS;
+  if (nights > maxNights) throw new AppError('DOUBLE_BOOKING', next ? `Room ${res.room_number} is booked from ${next.d} (${next.guest}). It can be extended by ${maxNights} night${maxNights === 1 ? '' : 's'} at most.` : `A stay can be extended by ${MAX_EXTRA_NIGHTS} nights at most at a time.`, { max_nights: maxNights });
+  const newOut = addDays(res.check_out_date, nights), newNights = res.nights + nights, gross = res.rate_kobo * newNights;
+  const newTotal = gross - discountKobo(res.discount_kind, res.discount_value, gross), oldTotal = res.expected_total_kobo - (res.discount_kobo ?? 0);
+  return { kind: 'nights' as const, res, nights, new_check_out: newOut, new_nights: newNights, rate_kobo: res.rate_kobo, added_kobo: newTotal - oldTotal, new_total_kobo: newTotal, max_nights: maxNights, next_booking: next ?? null };
+}
+
+/** What an extension would do, without doing it. Never throws for "too long": it reports how long the guest can stay. */
+export function extendPreview(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, 'stays.extend');
+  const d = parse(ExtendInput.omit({ payment: true }), input);
+  const { res } = stayState(ctx, d.reservation_id); const short = res.stay_type === 'short_time';
+  const inv = ensureInvoice(ctx, res.id), t = totals(ctx.store, inv.id);
+  const base: any = { short_time: short, guest_name: res.guest_name, room_number: res.room_number, current_total_kobo: t.total_kobo, paid_kobo: t.paid_kobo };
+  if (short) {
+    const maxHours = Math.max(0, Math.floor((MAX_MINUTES - res.short_minutes) / 60)); const hourly = res.short_extra_kobo ?? 0;
+    Object.assign(base, { ends_at: res.ends_at, minutes: res.short_minutes, hourly_kobo: hourly, max_hours: maxHours });
+    if (d.hours != null && hourly > 0 && d.hours <= maxHours) { const p = extensionPlan(ctx, d.reservation_id, undefined, d.hours); Object.assign(base, { added_kobo: p.added_kobo, new_total_kobo: p.new_total_kobo, new_minutes: p.new_minutes, new_ends_at: p.new_ends_at, balance_after_kobo: p.new_total_kobo - t.paid_kobo }); }
+    return base;
+  }
+  const next = ctx.store.db.get<any>(`SELECT r.check_in_date AS d, g.full_name AS guest FROM reservations r JOIN guests g ON g.id=r.guest_id WHERE r.room_id=? AND r.id<>? AND r.status IN ('pending','confirmed') AND r.check_out_date>? ORDER BY r.check_in_date LIMIT 1`, res.room_id, res.id, res.check_out_date);
+  const maxNights = next ? Math.max(0, Math.min(MAX_EXTRA_NIGHTS, diffDays(res.check_out_date, next.d))) : MAX_EXTRA_NIGHTS;
+  Object.assign(base, { check_out_date: res.check_out_date, nights_now: res.nights, rate_kobo: res.rate_kobo, max_nights: maxNights, next_booking: next ?? null });
+  if (d.nights != null && d.nights <= maxNights) { const p = extensionPlan(ctx, d.reservation_id, d.nights); Object.assign(base, { added_kobo: p.added_kobo, new_total_kobo: p.new_total_kobo, new_check_out: p.new_check_out, new_nights: p.new_nights, balance_after_kobo: p.new_total_kobo - t.paid_kobo }); }
+  return base;
+}
+
+export function extendStay(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, 'stays.extend');
+  const d = parse(ExtendInput, input);
+  if ((d.nights == null) === (d.hours == null)) throw new AppError('VALIDATION', 'Choose the number of extra nights, or of extra hours, to add.');
+  return ctx.store.db.tx(() => {
+    const plan = extensionPlan(ctx, d.reservation_id, d.nights, d.hours);
+    const res = plan.res; const inv = ensureInvoice(ctx, res.id);
+    if (plan.kind === 'nights') {
+      // The existing, tested edit path keeps the invoice room line, the discount and the bill in step with the stay.
+      updateReservation({ ...ctx, perms: new Set([...ctx.perms, 'reservations.edit']) } as Ctx, res.id, { check_out_date: plan.new_check_out });
+    } else {
+      ctx.store.update('reservations', res.id, { short_minutes: plan.new_minutes, ends_at: plan.new_ends_at, expected_total_kobo: res.expected_total_kobo + plan.added_kobo });
+      ctx.store.insert('invoice_items', { invoice_id: inv.id, kind: 'charge', description: `Short time extension: ${plan.hours} extra hour${plan.hours > 1 ? 's' : ''}, now until ${clock(plan.new_ends_at)} (${lenText(plan.new_minutes)} in all)`, quantity: plan.hours, unit_kobo: plan.hourly_kobo, amount_kobo: plan.added_kobo, status: 'active', created_by: ctx.user.id });
+    }
+    if (d.payment) recordPayment(ctx, { invoice_id: inv.id, ...d.payment, note: 'Payment when the stay was extended' });
+    audit(ctx, 'stay.extend', 'reservations', res.id, plan.kind === 'nights'
+      ? { room: res.room_number, nights: plan.nights, from: res.check_out_date, to: plan.new_check_out, added_kobo: plan.added_kobo }
+      : { room: res.room_number, hours: plan.hours, until: plan.new_ends_at, added_kobo: plan.added_kobo });
+    return { reservation: ctx.store.find('reservations', res.id), invoice: getInvoice(ctx, inv.id), added_kobo: plan.added_kobo };
+  });
 }

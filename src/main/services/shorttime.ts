@@ -64,6 +64,8 @@ export function shortCheckIn(ctx: Ctx, input: unknown) {
     package_id: z.string(), room_id: z.string(), guest_id: z.string().optional(),
     guest: z.object({ full_name: z.string(), phone: z.string().optional().nullable(), email: z.string().optional().nullable(), address: z.string().optional().nullable(), id_type: z.string().optional().nullable(), id_number: z.string().optional().nullable(), nationality: z.string().optional().nullable(), notes: z.string().optional().nullable() }).optional(),
     notes: z.string().max(300).optional().nullable(), deposit: Deposit,
+    /** Whole extra hours on top of the package, charged at the package's own hourly price. */
+    extra_hours: z.number().int().min(0).max(11).optional(),
   }).strict(), input);
   if (!d.guest_id && !d.guest) throw new AppError('VALIDATION', 'Select or enter a guest.');
   return ctx.store.db.tx(() => {
@@ -75,15 +77,19 @@ export function shortCheckIn(ctx: Ctx, input: unknown) {
     if (!freeRooms(ctx, p).some((r) => r.id === room.id)) throw new AppError('ROOM_UNAVAILABLE', `Room ${room.number} is not free for a short stay right now.`);
     const guestId = d.guest_id ?? createGuest(ctx, d.guest).id;
     if (!ctx.store.find('guests', guestId)) throw new AppError('NOT_FOUND', 'Guest not found.');
-    const now = new Date(), start = now.toISOString(), end = new Date(now.getTime() + p.minutes * 60000).toISOString(), today = localDate();
+    const extra = d.extra_hours ?? 0, minutes = p.minutes + extra * 60, price = p.price_kobo + extra * (p.extra_hour_kobo ?? 0);
+    if (extra > 0 && !(p.extra_hour_kobo > 0)) throw new AppError('VALIDATION', `The “${p.name}” package has no price for extra hours. Ask the owner or a manager to set one, or pick a longer package.`);
+    if (minutes > MAX_MINUTES) throw new AppError('VALIDATION', 'A short-time stay can be at most 12 hours in total.');
+    const label = extra > 0 ? `${p.name} + ${extra} extra hr` : p.name;
+    const now = new Date(), start = now.toISOString(), end = new Date(now.getTime() + minutes * 60000).toISOString(), today = localDate();
     const res = ctx.store.insert('reservations', {
-      code: 'R-' + shortCode(6), guest_id: guestId, room_id: room.id, check_in_date: today, check_out_date: addDays(today, 1), nights: 1, rate_kobo: p.price_kobo, expected_total_kobo: p.price_kobo,
+      code: 'R-' + shortCode(6), guest_id: guestId, room_id: room.id, check_in_date: today, check_out_date: addDays(today, 1), nights: 1, rate_kobo: price, expected_total_kobo: price,
       status: 'confirmed', source: 'walk_in', adults: 1, notes: d.notes ?? null, created_by: ctx.user.id,
-      stay_type: 'short_time', short_package_id: p.id, short_label: p.name, short_minutes: p.minutes, short_extra_kobo: p.extra_hour_kobo, starts_at: start, ends_at: end,
+      stay_type: 'short_time', short_package_id: p.id, short_label: label, short_minutes: minutes, short_extra_kobo: p.extra_hour_kobo, starts_at: start, ends_at: end,
     });
     audit(ctx, 'reservation.create', 'reservations', res.id, { code: res.code, room: room.number, short_time: true });
     const out = checkIn(ctx, { reservation_id: res.id, deposit: d.deposit, notes: d.notes ?? null });
-    audit(ctx, 'shorttime.checkin', 'reservations', res.id, { room: room.number, package: p.name, minutes: p.minutes, price_kobo: p.price_kobo, ends_at: end });
+    audit(ctx, 'shorttime.checkin', 'reservations', res.id, { room: room.number, package: p.name, extra_hours: extra, minutes, price_kobo: price, ends_at: end });
     return { reservation: ctx.store.find('reservations', res.id), ...out };
   });
 }
