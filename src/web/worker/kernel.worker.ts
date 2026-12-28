@@ -12,7 +12,7 @@ import { AppError } from '@main/core/errors';
  */
 const ctx: any = self;
 const API_URL: string = (import.meta as any).env?.VITE_API_URL ?? '';
-const POLL_MS = Math.max(8, Number((import.meta as any).env?.VITE_POLL_SECONDS ?? 20)) * 1000;
+const POLL_MS = Math.max(2, Number((import.meta as any).env?.VITE_POLL_SECONDS ?? 3)) * 1000;
 const READ_ONLY = /^(app\.|auth\.(session|ping)|branding\.|sync\.(mini|status|queue|review)$)/;
 
 let kernel: Kernel; let online = true; let visible = true;
@@ -31,8 +31,13 @@ let syncing = false; let again: 'push' | 'full' | null = null; let timer: any = 
 async function sync(kind: 'push' | 'full') {
   if (syncing) { again = kind === 'full' || again === 'full' ? 'full' : 'push'; return; }
   syncing = true;
+  const before = kernel.engine.changeCount;
   try { await kernel.engine.run({ pushOnly: kind === 'push' }); } catch { /* status holds the error */ }
-  finally { syncing = false; const a = again; again = null; if (a) void sync(a); }
+  finally {
+    syncing = false;
+    // other people's changes have just been saved on this device: tell the open screen to refresh itself
+    if (kernel.engine.changeCount !== before) ctx.postMessage({ type: 'changed' });
+    const a = again; again = null; if (a) void sync(a); }
 }
 const pending = () => kernel.db.get<{ n: number }>("SELECT COUNT(*) n FROM sync_queue WHERE status IN ('pending','failed')")!.n;
 function syncSoon() { if (!gw.configured || !online || !state('gw_token')) return; clearTimeout(timer); timer = setTimeout(() => void sync('push'), 80); }

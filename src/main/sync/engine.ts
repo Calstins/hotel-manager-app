@@ -13,6 +13,8 @@ export interface SyncStatus { configured: boolean; online: boolean; running: boo
 export class SyncEngine {
   private running = false;
   online = false;
+  /** Number of rows saved from other devices since the app started. The screen compares it before and after a sync to know whether to refresh. */
+  changeCount = 0;
   constructor(private store: Store, private getCloud: () => Promise<Cloud | null>) {}
 
   status(): SyncStatus {
@@ -155,6 +157,7 @@ export class SyncEngine {
     const dirty = db.get("SELECT 1 x FROM sync_queue WHERE table_name=? AND record_id=? AND status IN ('pending','failed','syncing','requires_review')", table, row.id);
     if (dirty) return;
     const cols = Object.keys(row);
+    this.changeCount++;
     if (!local) db.run(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, ...cols.map((c) => row[c]));
     else db.run(`UPDATE ${table} SET ${cols.filter((c) => c !== 'id').map((c) => `${c}=?`).join(',')} WHERE id=?`, ...cols.filter((c) => c !== 'id').map((c) => row[c]), row.id);
   }

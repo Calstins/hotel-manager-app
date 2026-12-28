@@ -18,7 +18,7 @@ export function startWorker(): Promise<WebInfo> {
     };
   });
 }
-function onReply(e: MessageEvent) { const m = e.data; if (m?.id != null) { const r = waiting.get(m.id); waiting.delete(m.id); r?.(m.res); } }
+function onReply(e: MessageEvent) { const m = e.data; if (m?.type === 'changed') { window.dispatchEvent(new Event('data-synced')); return; } if (m?.id != null) { const r = waiting.get(m.id); waiting.delete(m.id); r?.(m.res); } }
 const post = (channel: string, args: unknown[]) => new Promise<Env>((resolve) => { const id = ++seq; waiting.set(id, resolve); worker.postMessage({ id, channel, args }); });
 
 // ---------------------------------------------------------------- browser versions of the desktop "native" actions

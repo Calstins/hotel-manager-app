@@ -102,6 +102,11 @@ export function openOrder(ctx: Ctx, input: unknown) {
   if (d.kind === 'dine_in' && !d.table_id) throw new AppError('VALIDATION', 'Select a table for a dine-in order.');
   const pc = d.price_category_id ? ctx.store.find('price_categories', d.price_category_id) : null;
   if (d.price_category_id && (!pc || !pc.is_active)) throw new AppError('NOT_FOUND', 'Price category not found.');
+  // A waiter only sees their own orders, so the order screen cannot open a colleague's order for them. Without this check a second bill would silently be started on a table that is already in use.
+  if (d.kind === 'dine_in' && d.table_id && !ctx.perms.has('pos.pay') && !ctx.perms.has('reports.view')) {
+    const busy = ctx.store.db.get<any>("SELECT o.created_by, u.full_name AS who, t.name AS tname FROM orders o LEFT JOIN users u ON u.id=o.created_by LEFT JOIN pos_tables t ON t.id=o.table_id WHERE o.table_id=? AND o.status='open' AND o.created_by<>? LIMIT 1", d.table_id, ctx.user.id);
+    if (busy) throw new AppError('CONFLICT', `Table ${busy.tname} already has an open order started by ${busy.who ?? 'a colleague'}. Ask them, or a manager, to add to it.`);
+  }
   let num = ''; do { num = `ORD-${String(ctx.store.nextCounter('order')).padStart(5, '0')}`; } while (ctx.store.db.get('SELECT 1 AS x FROM orders WHERE number=?', num)); // never reuse a number already on this PC (e.g. orders that arrived from another PC)
   const o = ctx.store.insert('orders', { number: num, price_category_id: pc?.id ?? null, price_category_name: pc?.name ?? null, table_id: d.table_id ?? null, kind: d.kind, guest_id: d.guest_id ?? null, status: 'open', discount_kobo: 0, note: d.note ?? null, created_by: ctx.user.id });
   audit(ctx, 'pos.order_open', 'orders', o.id, { number: o.number });
