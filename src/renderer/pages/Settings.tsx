@@ -11,8 +11,9 @@ import { SyncConflicts } from '@/components/SyncConflicts';
 import { DevCredit } from './Login';
 
 export function SettingsPage() {
-  const { can } = useAuth(); const [tab, setTab] = useState(can('settings.manage') ? 'hotel' : can('backup.manage') && !(window as any).hotelWeb ? 'backup' : 'sync');
+  const { can } = useAuth();
   const tabs = [...(can('settings.manage') ? [{ id: 'hotel', label: 'Hotel profile' }, { id: 'ops', label: 'Operations & printing' }] : []), ...(can('backup.manage') && !(window as any).hotelWeb ? [{ id: 'backup', label: 'Backup & restore' }] : []), ...(can('sync.view') ? [{ id: 'sync', label: 'Cloud sync' }] : []), ...(can('audit.view') ? [{ id: 'audit', label: 'Audit log' }] : []), { id: 'about', label: 'About' }];
+  const [tab, setTab] = useState(tabs[0].id); // the first tab this person is allowed to open
   return (<div><PageHeader title="Settings" sub="Hotel details appear on invoices, receipts, reports and the sign-in screen" /><Tabs value={tab} onChange={setTab} tabs={tabs} />
     <div className="mt-4">{tab === 'hotel' && <HotelProfile />}{tab === 'ops' && <Operations />}{tab === 'backup' && <Backup />}{tab === 'sync' && <SyncPanel />}{tab === 'audit' && <Activity />}{tab === 'about' && <About />}</div></div>);
 }

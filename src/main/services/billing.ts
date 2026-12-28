@@ -33,8 +33,9 @@ export function ensureInvoice(ctx: Ctx, reservationId: string) {
   const r = ctx.store.find('reservations', reservationId);
   if (!r) throw new AppError('NOT_FOUND', 'Reservation not found.');
   return ctx.store.db.tx(() => {
-    const n = ctx.store.nextCounter('invoice');
-    const inv = ctx.store.insert('invoices', { number: `${getSetting(ctx.store, 'invoice_prefix')}-${String(n).padStart(6, '0')}`, guest_id: r.guest_id, reservation_id: r.id, status: 'open', created_by: ctx.user.id });
+    // Never reuse a number already on this device (e.g. invoices that arrived from another PC or browser).
+    let number = ''; do { number = `${getSetting(ctx.store, 'invoice_prefix')}-${String(ctx.store.nextCounter('invoice')).padStart(6, '0')}`; } while (ctx.store.db.get('SELECT 1 AS x FROM invoices WHERE number=?', number));
+    const inv = ctx.store.insert('invoices', { number, guest_id: r.guest_id, reservation_id: r.id, status: 'open', created_by: ctx.user.id });
     const short = r.stay_type === 'short_time';
     ctx.store.insert('invoice_items', { invoice_id: inv.id, kind: 'room', description: short ? `Short time: ${r.short_label} (${lenText(r.short_minutes)}, ${clock(r.starts_at)}–${clock(r.ends_at)})` : `Room accommodation (${r.nights} night${r.nights > 1 ? 's' : ''})`, quantity: r.nights, unit_kobo: r.rate_kobo, amount_kobo: r.expected_total_kobo, status: 'active', created_by: ctx.user.id });
     if (r.discount_kobo > 0) ctx.store.insert('invoice_items', { invoice_id: inv.id, kind: 'discount', description: bookingDiscountText(r.discount_kind, r.discount_value, r.discount_reason), quantity: 1, unit_kobo: -r.discount_kobo, amount_kobo: -r.discount_kobo, status: 'active', created_by: r.discount_by ?? ctx.user.id });

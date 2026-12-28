@@ -12,7 +12,8 @@ import { todayBoard } from './attendance';
 export function overview(ctx: Ctx, range: 'day' | 'week' | 'month' = 'week') {
   requirePerm(ctx, 'dashboard.view');
   const db = ctx.store.db, today = localDate();
-  const rooms = listRooms(ctx);
+  // Room counts are headline figures for anyone who may see the dashboard, even without the Rooms screen.
+  const rooms = listRooms({ ...ctx, perms: new Set([...ctx.perms, 'rooms.view']) } as Ctx);
   const count = (s: string) => rooms.filter((r) => r.display_status === s).length;
   const rev = (from: string, to: string) => db.get<{ s: number }>("SELECT COALESCE(SUM(amount_kobo),0) s FROM payments WHERE status='completed' AND paid_date BETWEEN ? AND ?", from, to)!.s - db.get<{ s: number }>("SELECT COALESCE(SUM(amount_kobo),0) s FROM refunds WHERE status='completed' AND refunded_date BETWEEN ? AND ?", from, to)!.s;
   const outstanding = db.all("SELECT i.id FROM invoices i JOIN reservations r ON r.id=i.reservation_id WHERE i.status<>'void' AND r.status IN ('checked_in','checked_out')")
