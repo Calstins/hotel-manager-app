@@ -3,16 +3,19 @@ import { Download, FileDown, FileUp, FileSpreadsheet } from 'lucide-react';
 import { api } from '@/lib/api';
 import { saveFile, pickSheet } from '@/lib/files';
 import { useAction, useAuth, useToast } from '@/lib/providers';
+
+/** The permission a role needs to import into each list (same rule as the server). */
+const IMPORT_PERM: Record<string, string> = { guests: 'guests.manage', rooms: 'rooms.manage', menu: 'pos.menu_manage', products: 'products.manage', suppliers: 'suppliers.manage', expenses: 'expenses.manage' };
 import { Badge, Button, DataTable, Modal } from '@/components/ui';
 
 type Result = { dry: boolean; total: number; created: number; skipped: number; failed: number; issues: { row: number; status: string; message: string }[]; ignored_columns: string[] };
 
-/** Import (everyone who can open the list) and Export (owner only) for one spreadsheet-able list. */
+/** Import (roles that may add that kind of record) and Export (owner only) for one spreadsheet-able list. */
 export function SheetTools({ entity, label, onDone, importOnly, size = 'md' }: { entity: string; label: string; onDone?: () => void; importOnly?: boolean; size?: 'sm' | 'md' }) {
-  const owner = useAuth().session?.user.role === 'owner'; const { run, busy } = useAction(); const toast = useToast(); const [open, setOpen] = useState(false);
+  const { session } = useAuth(); const owner = session?.user.role === 'owner'; const canImport = !!session?.perms.includes(IMPORT_PERM[entity] ?? ''); const { run, busy } = useAction(); const toast = useToast(); const [open, setOpen] = useState(false);
   const exp = async (fmt: 'xlsx' | 'csv') => { const f = await run(() => api('sheet.export', entity, fmt)); if (f && (await saveFile(f))) toast.ok(`${label} exported.`); };
   return (<>
-    <Button size={size} variant="secondary" onClick={() => setOpen(true)} title={`Add many ${label.toLowerCase()} at once from Excel`}><FileUp className="h-4 w-4" />Import</Button>
+    {canImport && <Button size={size} variant="secondary" onClick={() => setOpen(true)} title={`Add many ${label.toLowerCase()} at once from Excel`}><FileUp className="h-4 w-4" />Import</Button>}
     {owner && !importOnly && <Button size={size} variant="secondary" loading={busy} onClick={() => exp('xlsx')} title="Download everything in this list as an Excel file (owner only)"><FileDown className="h-4 w-4" />Export</Button>}
     {open && <ImportDialog entity={entity} label={label} onClose={() => setOpen(false)} onDone={() => { onDone?.(); window.dispatchEvent(new Event('data-imported')); }} />}</>);
 }

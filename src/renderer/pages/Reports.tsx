@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Printer, FileDown, FileSpreadsheet, Play, Check } from 'lucide-react';
 import { api } from '@/lib/api';
 import { saveFile } from '@/lib/files';
@@ -13,6 +13,8 @@ export function ReportsPage() {
   const { can, session } = useAuth(); const dialogs = useDialogs(); const toast = useToast(); const { run, busy } = useAction(); const types = useQuery(() => api('reports.types'), []);
   const owner = session?.user.role === 'owner'; const [sel, setSel] = useState<string[]>(['daily_revenue']); const [from, setFrom] = useState(startOfMonth(localDate())); const [to, setTo] = useState(localDate());
   const [reps, setReps] = useState<any[] | null>(null); const [err, setErr] = useState<string | null>(null);
+  // Only keep reports this role can open (the default pick, "daily_revenue", is not available to every role).
+  useEffect(() => { const av = (types.data ?? []).map((t: any) => t.type); if (!av.length) return; setSel((s) => { const keep = s.filter((x) => av.includes(x)); return keep.length === s.length && keep.length ? s : keep.length ? keep : [av[0]]; }); }, [types.data]);
   const groups = useMemo(() => { const m = new Map<string, any[]>(); for (const t of types.data ?? []) { const g = t.group ?? 'Reports'; m.set(g, [...(m.get(g) ?? []), t]); } return [...m.entries()]; }, [types.data]);
   const input = { types: sel, from, to }; const toggle = (t: string) => { setSel((s) => (s.includes(t) ? s.filter((x) => x !== t) : [...s, t])); setReps(null); };
   const gen = async () => { setErr(null); const out: any[] = []; for (const t of sel) { try { out.push(await api('reports.run', { type: t, from, to })); } catch (e: any) { setErr(e.message); setReps(null); return; } } setReps(out); };

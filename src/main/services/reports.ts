@@ -1,6 +1,7 @@
 import { actionLabel, SENSITIVE_ACTIONS } from '@shared/actions';
 import { z } from 'zod';
 import type { Ctx } from '../core/context';
+import type { Permission } from '@shared/permissions';
 import { requirePerm, parse } from '../core/guard';
 import { AppError } from '../core/errors';
 import { addDays, diffDays, localDate, startOfMonth, startOfWeek } from '@shared/dates';
@@ -18,7 +19,15 @@ export const REPORT_TYPES = [
   { type: 'pos_sales', label: 'Restaurant & bar sales' }, { type: 'staff_activity', label: 'Staff activity' }, { type: 'profit_summary', label: 'Income vs expenses' },
 ] as const;
 
-export function listTypes(ctx: Ctx) { const base = ctx.perms.has('reports.view') ? [...REPORT_TYPES] : []; return [...base, ...proTypes(ctx)]; }
+/** Having "reports.view" is not enough: each report also needs the permission for the data it shows (any one of the listed). An outlet role such as the Restaurant Manager therefore only sees its own sales, not hotel-wide money or guest records. */
+const BASE_REPORT_PERMS: Record<string, Permission[]> = {
+  daily_revenue: ['billing.view'], weekly_revenue: ['billing.view'], monthly_revenue: ['billing.view'], payments: ['billing.view'], outstanding: ['billing.view'],
+  occupancy: ['reservations.view'], checkin_checkout: ['reservations.view'], guest_history: ['guests.view'], expenses: ['expenses.view'],
+  pos_sales: ['pos.view', 'finance.view'], staff_activity: ['audit.view'], profit_summary: ['finance.view'],
+};
+const canSeeBase = (ctx: Ctx, type: string) => ctx.perms.has('reports.view') && (BASE_REPORT_PERMS[type] ?? []).some((p) => ctx.perms.has(p));
+
+export function listTypes(ctx: Ctx) { const base = REPORT_TYPES.filter((t) => canSeeBase(ctx, t.type)); return [...base, ...proTypes(ctx)]; }
 
 function revenueRows(ctx: Ctx, from: string, to: string, key: (d: string) => string) {
   const pays = ctx.store.db.all("SELECT * FROM payments WHERE status='completed' AND paid_date BETWEEN ? AND ?", from, to);
@@ -47,7 +56,7 @@ export function occupancyFor(ctx: Ctx, date: string) {
 
 export function runReport(ctx: Ctx, input: unknown): Report {
   const d = parse(z.object({ type: z.string(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), location_id: z.string().optional() }), input);
-  if (!isProReport(d.type)) requirePerm(ctx, 'reports.view');
+  if (!isProReport(d.type)) { requirePerm(ctx, 'reports.view'); if (BASE_REPORT_PERMS[d.type] && !canSeeBase(ctx, d.type)) throw new AppError('FORBIDDEN', 'Your role cannot open this report.'); }
   const today = localDate();
   const from = d.from ?? startOfMonth(today), to = d.to ?? today;
   if (to < from) throw new AppError('VALIDATION', 'The end date is before the start date.');

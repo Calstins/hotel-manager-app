@@ -81,9 +81,7 @@ export class SyncEngine {
       this.store.setState('last_error', null);
     } catch (e: any) {
       this.online = !/ECONN|ENOTFOUND|unreachable|timeout|EAI_AGAIN/i.test(String(e?.message)) && this.online;
-      const em = String(e?.message || e?.name || e || 'Unknown error');
-      console.error('[sync]', e);
-      this.store.setState('last_error', e?.name && !em.includes(e.name) ? `${em} (${e.name})` : em);
+      this.store.setState('last_error', String(e?.message ?? e));
     } finally { this.running = false; }
     return this.status();
   }
@@ -118,18 +116,33 @@ export class SyncEngine {
     const page = cloud.pageSize ?? PAGE;
     let cursor = this.store.getState('pull_cursor') ?? EPOCH;
     let pullErrors = Number(this.store.getState('pull_errors') ?? 0);
+    // The cloud sends rows in the order they were last changed, not the order they were created. A booking can therefore arrive before the room
+    // it points at (the room was edited later). Such a row cannot be saved yet, so it is set aside and tried again once the rest has arrived.
+    let waiting: { table: SyncTable; row: Row }[] = [];
+    const isParentMissing = (e: any) => /FOREIGN KEY/i.test(String(e?.message ?? e));
     for (let guard = 0; guard < 1000; guard++) {
       const rows = await cloud.pull(cursor, page);
       for (const pr of rows) {
         if (pr.row.device_id === this.store.deviceId) continue;
         try { db.tx(() => this.applyRemote(pr.table, pr.row)); }
-        catch (e: any) { pullErrors++; this.store.setState('last_error', `Could not apply ${pr.table} ${pr.row.id}: ${e?.message}`); }
+        catch (e: any) {
+          if (isParentMissing(e)) { waiting.push({ table: pr.table, row: pr.row }); continue; }
+          pullErrors++; this.store.setState('last_error', `Could not apply ${pr.table} ${pr.row.id}: ${e?.message}`);
+        }
       }
       const next = rows.length ? rows[rows.length - 1].received_at : cursor;
       const advanced = next > cursor; cursor = next;
       this.store.setState('pull_cursor', cursor);
       if (rows.length < page || !advanced) break;
     }
+    // Retry the set-aside rows until a full pass saves nothing new (a chain such as guest, booking, invoice may need several passes).
+    for (let pass = 0; waiting.length && pass < 20; pass++) {
+      const still: typeof waiting = [];
+      for (const w of waiting) { try { db.tx(() => this.applyRemote(w.table, w.row)); } catch (e: any) { if (isParentMissing(e)) still.push(w); else { pullErrors++; this.store.setState('last_error', `Could not apply ${w.table} ${w.row.id}: ${e?.message}`); } } }
+      if (still.length === waiting.length) break;
+      waiting = still;
+    }
+    for (const w of waiting) { pullErrors++; this.store.setState('last_error', `Could not apply ${w.table} ${w.row.id}: the record it belongs to was not found in the cloud.`); }
     this.store.setState('pull_errors', String(pullErrors));
   }
 

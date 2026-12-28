@@ -12,7 +12,7 @@ import { saveProduct, listProducts, listUnits, listProductCategories } from './i
 import { saveSupplier, listSuppliers } from './purchasing';
 import { recordExpense, listExpenses, listCategories as listExpenseCategories } from './expenses';
 
-/** Spreadsheet import / export. Import: anyone who can open the screen (guests: every signed-in role). Export: owner only. */
+/** Spreadsheet import / export. Import: only roles that may add that kind of record by hand (the manage permission). Export: owner only. */
 export interface FileOut { filename: string; mime: string; base64: string }
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const toFile = (filename: string, buf: Buffer | string, mime: string): FileOut => ({ filename, mime, base64: Buffer.from(buf).toString('base64') });
@@ -22,6 +22,7 @@ interface Col { key: string; label: string; type?: ColType; required?: boolean; 
 interface ImportState { [k: string]: any }
 interface Entity {
   key: string; label: string; file: string; viewPerm: Permission | null; // null = every signed-in role
+  managePerm: Permission; // needed to import: importing adds records, so the role must be allowed to add them by hand
   columns(ctx: Ctx): Col[];
   rows(ctx: Ctx): Record<string, any>[];                      // for export (values already display-ready; money in kobo)
   add(ctx: Ctx, r: Record<string, any>, st: ImportState): 'created' | 'skipped';
@@ -33,7 +34,7 @@ const skip = (why: string): never => { throw Object.assign(new AppError('SKIPPED
 
 // ---------------------------------------------------------------------------------------------------- entities
 const GUESTS: Entity = {
-  key: 'guests', label: 'Guests', file: 'Guests', viewPerm: null,
+  key: 'guests', label: 'Guests', file: 'Guests', viewPerm: null, managePerm: 'guests.manage',
   columns: () => [
     { key: 'full_name', label: 'Full name', required: true, example: 'Example Guest (delete this row)', aliases: ['name', 'guest name', 'guest'] },
     { key: 'phone', label: 'Phone', type: 'phone', example: '08012345678', aliases: ['phone number', 'mobile', 'telephone', 'tel'] },
@@ -53,7 +54,7 @@ const GUESTS: Entity = {
 };
 
 const ROOMS: Entity = {
-  key: 'rooms', label: 'Rooms', file: 'Rooms', viewPerm: 'rooms.view',
+  key: 'rooms', label: 'Rooms', file: 'Rooms', viewPerm: 'rooms.view', managePerm: 'rooms.manage',
   columns: () => [
     { key: 'number', label: 'Room number', required: true, example: '101', aliases: ['room', 'room no', 'number'] },
     { key: 'category', label: 'Category', required: true, example: 'Standard', hint: 'Must match an existing room category', aliases: ['room category', 'type'] },
@@ -70,7 +71,7 @@ const ROOMS: Entity = {
 };
 
 const MENU: Entity = {
-  key: 'menu', label: 'Restaurant & bar menu', file: 'Menu', viewPerm: 'pos.view',
+  key: 'menu', label: 'Restaurant & bar menu', file: 'Menu', viewPerm: 'pos.view', managePerm: 'pos.menu_manage',
   columns: (ctx) => [
     { key: 'name', label: 'Item name', required: true, example: 'Pepsi 50cl', aliases: ['name', 'item'] },
     { key: 'category', label: 'Menu category', required: true, example: 'Soft drinks', hint: 'A new category is created if it does not exist', aliases: ['category'] },
@@ -99,7 +100,7 @@ const MENU: Entity = {
 };
 
 const PRODUCTS: Entity = {
-  key: 'products', label: 'Products (inventory)', file: 'Products', viewPerm: 'products.view',
+  key: 'products', label: 'Products (inventory)', file: 'Products', viewPerm: 'products.view', managePerm: 'products.manage',
   columns: () => [
     { key: 'name', label: 'Product name', required: true, example: 'Basmati rice', aliases: ['name', 'product'] }, { key: 'sku', label: 'SKU', example: 'RICE-001', hint: 'Generated if empty', aliases: ['code'] },
     { key: 'barcode', label: 'Barcode' }, { key: 'category', label: 'Category', required: true, example: 'Food Ingredients', hint: 'Must match an existing product category' },
@@ -121,7 +122,7 @@ const PRODUCTS: Entity = {
 };
 
 const SUPPLIERS: Entity = {
-  key: 'suppliers', label: 'Suppliers', file: 'Suppliers', viewPerm: 'suppliers.view',
+  key: 'suppliers', label: 'Suppliers', file: 'Suppliers', viewPerm: 'suppliers.view', managePerm: 'suppliers.manage',
   columns: () => [
     { key: 'name', label: 'Supplier name', required: true, example: 'Mama Put Foods Ltd', aliases: ['name', 'supplier'] }, { key: 'contact_person', label: 'Contact person', example: 'Mrs Bola' },
     { key: 'phone', label: 'Phone', type: 'phone', example: '08011112222' }, { key: 'email', label: 'Email' }, { key: 'address', label: 'Address' },
@@ -132,7 +133,7 @@ const SUPPLIERS: Entity = {
 };
 
 const EXPENSES: Entity = {
-  key: 'expenses', label: 'Expenses', file: 'Expenses', viewPerm: 'expenses.view',
+  key: 'expenses', label: 'Expenses', file: 'Expenses', viewPerm: 'expenses.view', managePerm: 'expenses.manage',
   columns: () => [
     { key: 'date', label: 'Date', type: 'date', required: true, example: localDate(), hint: 'YYYY-MM-DD or DD/MM/YYYY', aliases: ['expense date'] },
     { key: 'category', label: 'Category', required: true, example: 'Utilities', hint: 'Must match an existing expense category' },
@@ -150,8 +151,8 @@ const EXPENSES: Entity = {
 
 export const ENTITIES: Record<string, Entity> = Object.fromEntries([GUESTS, ROOMS, MENU, PRODUCTS, SUPPLIERS, EXPENSES].map((e) => [e.key, e]));
 function entity(key: string): Entity { const e = ENTITIES[key]; if (!e) throw new AppError('NOT_FOUND', 'Unknown spreadsheet type.'); return e; }
-const canImport = (ctx: Ctx, e: Entity) => !e.viewPerm || ctx.perms.has(e.viewPerm);
-const mustImport = (ctx: Ctx, e: Entity) => { if (!canImport(ctx, e)) throw new AppError('FORBIDDEN', `Your role cannot open ${e.label}, so it cannot import into it.`); };
+const canImport = (ctx: Ctx, e: Entity) => ctx.perms.has(e.managePerm) && (!e.viewPerm || ctx.perms.has(e.viewPerm));
+const mustImport = (ctx: Ctx, e: Entity) => { if (!canImport(ctx, e)) throw new AppError('FORBIDDEN', `Your role cannot add ${e.label.toLowerCase()}, so it cannot import them.`); };
 const isOwner = (ctx: Ctx) => ctx.user.role === 'owner';
 
 /** What this user may do with spreadsheets (drives the buttons). */

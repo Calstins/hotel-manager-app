@@ -121,7 +121,10 @@ export function addItem(ctx: Ctx, input: unknown) {
     const m = ctx.store.find('menu_items', d.menu_item_id);
     if (!m || !m.is_active) throw new AppError('NOT_FOUND', 'Menu item not found.');
     if (!m.is_available) throw new AppError('UNAVAILABLE', `${m.name} is currently unavailable.`);
-    ctx.store.insert('order_items', { order_id: d.order_id, menu_item_id: m.id, name: m.name, quantity: d.quantity, unit_kobo: priceFor(ctx, m as any, ord.price_category_id as any), station: m.station, status: 'new', note: d.note ?? null });
+    // Tapping the same item again adds to the line that has not been sent yet, instead of starting a second line. Lines already sent stay as they are, so the kitchen sees new additions as new.
+    const same = ctx.store.db.get<any>("SELECT id, quantity FROM order_items WHERE order_id=? AND menu_item_id=? AND status='new' AND COALESCE(note,'')=?", d.order_id, m.id, d.note ?? '');
+    if (same && same.quantity + d.quantity <= 100) ctx.store.update('order_items', same.id, { quantity: same.quantity + d.quantity });
+    else ctx.store.insert('order_items', { order_id: d.order_id, menu_item_id: m.id, name: m.name, quantity: d.quantity, unit_kobo: priceFor(ctx, m as any, ord.price_category_id as any), station: m.station, status: 'new', note: d.note ?? null });
     return getOrder(ctx, d.order_id);
   });
 }
@@ -176,7 +179,7 @@ export function kitchenQueue(ctx: Ctx, station?: 'kitchen' | 'bar') {
   requireKitchen(ctx);
   return ctx.store.db.all(
     `SELECT oi.*, o.number AS order_number, o.kind, t.name AS table_name FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN pos_tables t ON t.id=o.table_id
-     WHERE oi.status IN ('sent','preparing','ready') AND o.status='open' ${station ? 'AND oi.station=?' : ''} ORDER BY oi.created_at`, ...(station ? [station] : []));
+     WHERE oi.status IN ('sent','preparing','ready') AND o.status IN ('open','paid','room_charged') ${station ? 'AND oi.station=?' : ''} ORDER BY oi.created_at`, ...(station ? [station] : []));
 }
 function requireKitchen(ctx: Ctx) { if (!ctx.perms.has('pos.kitchen') && !ctx.perms.has('pos.order')) requirePerm(ctx, 'pos.kitchen'); }
 export function setItemStatus(ctx: Ctx, itemId: string, status: 'preparing' | 'ready' | 'served') {

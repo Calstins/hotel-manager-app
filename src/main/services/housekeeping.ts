@@ -33,7 +33,7 @@ export function reportIssue(ctx: Ctx, input: unknown) {
     const room = ctx.store.find('rooms', d.room_id);
     if (!room) throw new AppError('NOT_FOUND', 'Room not found.');
     const rec = ctx.store.insert('housekeeping_records', { room_id: room.id, kind: 'issue', note: d.note, status: 'open', created_by: ctx.user.id });
-    if (d.block_room && room.status !== 'occupied') setRoomStatus(ctx, room.id, 'maintenance', d.note, 'issue');
+    if (d.block_room && room.status !== 'occupied') setRoomStatus(ctx, room.id, 'maintenance', d.note);
     audit(ctx, 'housekeeping.issue', 'rooms', room.id, { note: d.note, blocked: d.block_room });
     return rec;
   });
