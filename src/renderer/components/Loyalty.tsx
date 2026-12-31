@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { useQuery } from '@/lib/hooks';
 import { dOnly, naira } from '@/lib/format';
 import { useAction, useAuth, useAuthorized } from '@/lib/providers';
-import { Badge, Button, Card, DataTable, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Stat } from './ui';
+import { Badge, Button, Card, DataTable, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Money, Stat } from './ui';
 import { MoneyInput, moneyToKobo, koboToInput } from './pickers';
 
 const benefit = (c: any) => (c.kind === 'percent' ? `${c.value}% off` : `${naira(c.value)} off`) + (c.applies_to === 'room' ? ' the room charge' : ' the bill');
@@ -70,7 +70,7 @@ export function InsightsPanel() {
   return (<div className="space-y-4"><div className="flex items-center justify-between"><p className="text-sm text-ink-500">Owner and manager only.</p><Select className="w-44" value={days} onChange={(e) => setDays(e.target.value)}><option value="0">All time</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></Select></div>
     {q.loading && !d ? <Spinner /> : q.error ? <ErrorBox message={q.error} onRetry={q.reload} /> : d && <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="Guests on record" value={d.guests} sub={`${d.new_guests} registered in this period`} /><Stat label="Check-ins" value={d.check_ins} sub={`${d.avg_check_ins_per_guest} per guest who stayed (all time)`} />
-        <Stat label="Repeat guests" value={d.repeat_guests} sub={`${d.repeat_rate_percent}% of guests who stayed`} tone="good" /><Stat label="Loyalty discounts" value={naira(d.loyalty.discount_kobo)} sub={`${d.loyalty.uses} used by ${d.loyalty.guests} guests`} /></div>
+        <Stat label="Repeat guests" value={d.repeat_guests} sub={`${d.repeat_rate_percent}% of guests who stayed`} tone="good" /><Stat label="Loyalty discounts" value={<Money kobo={d.loyalty.discount_kobo} />} sub={`${d.loyalty.uses} used by ${d.loyalty.guests} guests`} /></div>
       <Card className="p-4"><div className="mb-2 text-sm font-semibold">Guests by tier</div><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{d.tiers.map((t: any) => <div key={t.tier} className="rounded-lg border border-ink-200 p-3"><div className="text-xs uppercase text-ink-500">{t.tier}</div><div className="text-xl font-semibold">{t.guests}</div></div>)}</div><p className="mt-2 text-xs text-ink-500">New = no completed stay · Returning 1–2 · Regular 3–5 · Loyal 6 or more.</p></Card>
       <div className="grid gap-4 lg:grid-cols-2">{top('Most frequent guests', d.top_by_stays)}{top('Highest spending guests', d.top_by_spend)}</div>
       {!!d.loyalty.by_campaign.length && <Card><div className="border-b border-ink-100 px-4 py-2.5 font-semibold">Campaign results</div><DataTable dense rows={d.loyalty.by_campaign} rowKey={(c: any) => c.name} columns={[{ key: 'n', header: 'Campaign', cell: (c: any) => c.name }, { key: 'u', header: 'Times used', align: 'right', cell: (c: any) => c.uses }, { key: 't', header: 'Discount given', align: 'right', cell: (c: any) => naira(c.total_kobo) }]} /></Card>}</>}</div>);

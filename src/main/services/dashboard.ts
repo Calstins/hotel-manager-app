@@ -1,3 +1,4 @@
+import { AppError } from '../core/errors';
 import type { Ctx } from '../core/context';
 import { requirePerm } from '../core/guard';
 import { addDays, endOfMonth, localDate, startOfMonth, startOfWeek } from '@shared/dates';
@@ -9,7 +10,13 @@ import { stockAlerts } from './inventory';
 import { supplierFigures } from './purchasing';
 import { todayBoard } from './attendance';
 
-export function overview(ctx: Ctx, range: 'day' | 'week' | 'month' = 'week') {
+export type DashRange = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
+
+/** `input` is a preset name, or { range, from, to } for a custom date range (owner / manager dashboards). */
+export function overview(ctx: Ctx, input: DashRange | { range?: DashRange; from?: string; to?: string } = 'week') {
+  const arg = typeof input === 'string' ? { range: input } : (input ?? {});
+  const range: DashRange = (['day', 'week', 'month', 'quarter', 'year', 'custom'] as const).includes(arg.range as DashRange) ? (arg.range as DashRange) : 'week';
   requirePerm(ctx, 'dashboard.view');
   const db = ctx.store.db, today = localDate();
   // Room counts are headline figures for anyone who may see the dashboard, even without the Rooms screen.
@@ -18,8 +25,19 @@ export function overview(ctx: Ctx, range: 'day' | 'week' | 'month' = 'week') {
   const rev = (from: string, to: string) => db.get<{ s: number }>("SELECT COALESCE(SUM(amount_kobo),0) s FROM payments WHERE status='completed' AND paid_date BETWEEN ? AND ?", from, to)!.s - db.get<{ s: number }>("SELECT COALESCE(SUM(amount_kobo),0) s FROM refunds WHERE status='completed' AND refunded_date BETWEEN ? AND ?", from, to)!.s;
   const outstanding = db.all("SELECT i.id FROM invoices i JOIN reservations r ON r.id=i.reservation_id WHERE i.status<>'void' AND r.status IN ('checked_in','checked_out')")
     .reduce((s, i) => s + Math.max(0, totals(ctx.store, i.id).balance_kobo), 0);
-  const from = range === 'day' ? today : range === 'week' ? startOfWeek(today) : startOfMonth(today);
-  const to = range === 'month' ? endOfMonth(today) : range === 'week' ? addDays(from, 6) : today;
+  let from: string, to: string;
+  if (range === 'custom') {
+    if (!isDate(arg.from) || !isDate(arg.to)) throw new AppError('VALIDATION', 'Choose both a start date and an end date.');
+    if (arg.from > arg.to) throw new AppError('VALIDATION', 'The start date must not be after the end date.');
+    if (Date.parse(arg.to) - Date.parse(arg.from) > 3660 * 86400000) throw new AppError('VALIDATION', 'Please choose a range of 10 years or less.');
+    from = arg.from; to = arg.to;
+  } else if (range === 'quarter' || range === 'year') {
+    const [y, m] = today.split('-').map(Number); const qm = range === 'year' ? 1 : Math.floor((m - 1) / 3) * 3 + 1;
+    from = `${y}-${String(qm).padStart(2, '0')}-01`; const endM = range === 'year' ? 12 : qm + 2; to = endOfMonth(`${y}-${String(endM).padStart(2, '0')}-01`);
+  } else {
+    from = range === 'day' ? today : range === 'week' ? startOfWeek(today) : startOfMonth(today);
+    to = range === 'month' ? endOfMonth(today) : range === 'week' ? addDays(from, 6) : today;
+  }
 
   const dailyRevenue = []; for (let i = 13; i >= 0; i--) { const d = addDays(today, -i); dailyRevenue.push({ label: d.slice(5), revenue: rev(d, d) }); }
   const monthlyRevenue = []; for (let i = 11; i >= 0; i--) { const [y, m] = today.split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1 - i, 1)); const a = dt.toISOString().slice(0, 10); monthlyRevenue.push({ label: a.slice(0, 7), revenue: rev(a, endOfMonth(a)) }); }

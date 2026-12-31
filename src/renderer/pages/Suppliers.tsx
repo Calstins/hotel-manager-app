@@ -6,7 +6,7 @@ import { dOnly, METHOD_LABEL, naira } from '@/lib/format';
 import { useAction, useAuth, useDialogs } from '@/lib/providers';
 import { useTab } from '@/lib/tabs';
 import { SheetTools } from '@/components/SheetTools';
-import { Badge, Button, Card, DataTable, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Stat, Tabs, Textarea, Toolbar } from '@/components/ui';
+import { Badge, Button, Card, DataTable, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Money, Stat, Tabs, Textarea, Toolbar } from '@/components/ui';
 import { MoneyInput, moneyToKobo } from '@/components/pickers';
 import { localDate } from '@shared/dates';
 
@@ -46,7 +46,7 @@ function History() {
 }
 function Balances({ onOpen }: { onOpen: (id: string) => void }) {
   const list = useQuery(() => api('sup.balances'), []); const rows: any[] = list.data ?? []; const owed = rows.reduce((s, r) => s + Math.max(0, r.balance_kobo), 0);
-  return (<div><div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-3"><Stat label="Total owed to suppliers" tone={owed ? 'warn' : 'default'} value={naira(owed)} /><Stat label="Suppliers owed" value={rows.filter((r) => r.balance_kobo > 0).length} /></div>
+  return (<div><div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-3"><Stat label="Total owed to suppliers" tone={owed ? 'warn' : 'default'} value={<Money kobo={owed} />} /><Stat label="Suppliers owed" value={rows.filter((r) => r.balance_kobo > 0).length} /></div>
     <Card><DataTable rows={rows} rowKey={(s: any) => s.id} onRowClick={(s: any) => onOpen(s.id)} empty={<Empty title="Nothing owed" hint="Balances appear when goods are received." />} columns={[{ key: 'n', header: 'Supplier', cell: (s: any) => s.name }, { key: 'i', header: 'Goods received', align: 'right', cell: (s: any) => naira(s.invoiced_kobo) }, { key: 'p', header: 'Paid', align: 'right', cell: (s: any) => naira(s.paid_kobo) }, { key: 'b', header: 'Owed', align: 'right', cell: (s: any) => <b className={s.balance_kobo > 0 ? 'text-danger' : ''}>{naira(s.balance_kobo)}</b> }]} /></Card></div>);
 }
 function SupplierDialog({ id, onClose }: { id: string; onClose: () => void }) {
@@ -54,7 +54,7 @@ function SupplierDialog({ id, onClose }: { id: string; onClose: () => void }) {
   if (!s) return <Modal open onClose={onClose} title="Supplier"><Spinner /></Modal>;
   const perf = s.performance;
   return (<Modal open onClose={onClose} width="max-w-3xl" title={s.name} description={[s.contact_person, s.phone, s.category].filter(Boolean).join(' · ')} footer={<><Button variant="secondary" onClick={onClose}>Close</Button>{can('purchasing.pay') && s.balance_kobo > 0 && <Button onClick={() => setPay(true)}><Wallet className="h-4 w-4" />Pay supplier</Button>}</>}>
-    <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Goods received" value={naira(s.invoiced_kobo)} /><Stat label="Paid" value={naira(s.paid_kobo)} /><Stat label="We owe" tone={s.balance_kobo > 0 ? 'bad' : 'good'} value={naira(s.balance_kobo)} /></div>
+    <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Goods received" value={<Money kobo={s.invoiced_kobo} />} /><Stat label="Paid" value={<Money kobo={s.paid_kobo} />} /><Stat label="We owe" tone={s.balance_kobo > 0 ? 'bad' : 'good'} value={<Money kobo={s.balance_kobo} />} /></div>
     <div className="mb-3 grid grid-cols-4 gap-2 text-center text-xs"><div className="rounded bg-ink-50 p-2"><b className="block text-base">{perf.orders}</b>Orders</div><div className="rounded bg-ink-50 p-2"><b className="block text-base">{perf.on_time_pct == null ? '—' : `${perf.on_time_pct}%`}</b>On time</div><div className="rounded bg-ink-50 p-2"><b className="block text-base">{perf.avg_lead_days ?? '—'}</b>Avg lead days</div><div className="rounded bg-ink-50 p-2"><b className="block text-base">{perf.damaged_pct}%</b>Damaged</div></div>
     <div className="mb-1 text-sm font-medium">Items they supply</div>
     <DataTable dense rows={s.products} rowKey={(p: any) => p.id} empty={<div className="py-3 text-sm text-ink-500">None linked yet (a delivery links items automatically).</div>} columns={[{ key: 'p', header: 'Item', cell: (p: any) => p.product_name }, { key: 'l', header: 'Last price', align: 'right', cell: (p: any) => `${naira(p.last_price_kobo)} / ${p.unit_abbr}` }, { key: 'f', header: '', cell: (p: any) => p.is_preferred ? <Badge tone="active">Preferred</Badge> : '' }]} />

@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { useQuery } from '@/lib/hooks';
 import { dOnly, METHOD_LABEL, naira } from '@/lib/format';
 import { useAction, useAuth, useDialogs } from '@/lib/providers';
-import { Button, Card, DataTable, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Stat, Textarea, Toolbar, Badge } from '@/components/ui';
+import { Button, Card, DataTable, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Money, Stat, Textarea, Toolbar, Badge } from '@/components/ui';
 import { MoneyInput, moneyToKobo } from '@/components/pickers';
 import { SheetTools } from '@/components/SheetTools';
 import { addDays, localDate, startOfMonth } from '@shared/dates';
@@ -17,7 +17,7 @@ export function ExpensesPage() {
   const byCat = Object.entries(active.reduce((m: any, e: any) => ({ ...m, [e.category_name]: (m[e.category_name] ?? 0) + e.amount_kobo }), {})).sort((a: any, b: any) => b[1] - a[1]).slice(0, 3);
   const voidIt = async (e: any) => { const reason = await dialogs.prompt({ title: 'Void expense', label: 'Reason', minLength: 3, message: 'The record is kept in history, marked void.' }); if (!reason) return; await run(() => api('expenses.void', e.id, reason), 'Expense voided.'); void list.reload(); };
   return (<div><PageHeader title="Expenses" sub="Record and review hotel spending" actions={<><SheetTools entity="expenses" label="Expenses" onDone={() => void list.reload()} />{manage && <Button onClick={() => setForm(true)}><Plus className="h-4 w-4" />Record expense</Button>}</>} />
-    <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4"><Stat label="Total in period" value={naira(total)} sub={`${active.length} expenses`} />{byCat.map(([k, v]: any) => <Stat key={k} label={k} value={naira(v)} />)}</div>
+    <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4"><Stat label="Total in period" value={<Money kobo={total} />} sub={`${active.length} expenses`} />{byCat.map(([k, v]: any) => <Stat key={k} label={k} value={<Money kobo={v} />} />)}</div>
     <Card><Toolbar><Input type="date" className="w-40" value={from} onChange={(e) => setFrom(e.target.value)} /><span className="text-ink-400">to</span><Input type="date" className="w-40" value={to} onChange={(e) => setTo(e.target.value)} />
       <Select className="w-52" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.data?.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select><Button size="sm" variant="ghost" onClick={() => { setFrom(addDays(localDate(), -30)); setTo(localDate()); }}>Last 30 days</Button></Toolbar>
       {list.loading && !list.data ? <Spinner /> : list.error ? <div className="p-4"><ErrorBox message={list.error} onRetry={list.reload} /></div> : <DataTable rows={list.data ?? []} rowKey={(e: any) => e.id} columns={[

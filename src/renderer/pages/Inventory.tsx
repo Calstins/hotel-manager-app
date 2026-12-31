@@ -6,7 +6,7 @@ import { dOnly, dt, naira, qty, STATUS_TONE, titleCase } from '@/lib/format';
 import { useAction, useAuth, useDialogs } from '@/lib/providers';
 import { useTab } from '@/lib/tabs';
 import { SheetTools } from '@/components/SheetTools';
-import { Badge, Button, Card, DataTable, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Stat, Tabs, Textarea, Toolbar } from '@/components/ui';
+import { Badge, Button, Card, DataTable, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Money, Stat, Tabs, Textarea, Toolbar } from '@/components/ui';
 import { ImagePicker, MoneyInput, moneyToKobo } from '@/components/pickers';
 import { STOCK_TONE } from '@/components/stock';
 import { addDays, localDate } from '@shared/dates';
@@ -78,7 +78,7 @@ function Levels({ kind }: { kind: 'warehouse' | 'outlet' }) {
   const [loc, setLoc] = useState(''); const [q, setQ] = useState(''); const dq = useDebounced(q); const [status, setStatus] = useState(''); const [opening, setOpening] = useState(false);
   const list = useQuery(() => api('inv.levels', { kind, location_id: loc || undefined, q: dq, status: status || undefined }), [kind, loc, dq, status]); const rows = list.data ?? [];
   const value = rows.reduce((s: number, r: any) => s + r.value_kobo, 0);
-  return (<div><div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4"><Stat label="Stock value" value={naira(value)} /><Stat label="Lines" value={rows.length} /><Stat label="Low" tone="warn" value={rows.filter((r: any) => r.status === 'low').length} /><Stat label="Out of stock" tone="bad" value={rows.filter((r: any) => r.status === 'out').length} /></div>
+  return (<div><div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4"><Stat label="Stock value" value={<Money kobo={value} />} /><Stat label="Lines" value={rows.length} /><Stat label="Low" tone="warn" value={rows.filter((r: any) => r.status === 'low').length} /><Stat label="Out of stock" tone="bad" value={rows.filter((r: any) => r.status === 'out').length} /></div>
     <Card><Toolbar>{mine.length > 1 && <Select className="w-52" value={loc} onChange={(e) => setLoc(e.target.value)}><option value="">All {kind === 'warehouse' ? 'warehouses' : 'outlets'}</option>{mine.map((l: any) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
       <Input className="w-56" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} /><Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any status</option><option value="ok">OK</option><option value="low">Low</option><option value="out">Out</option><option value="over">Overstocked</option></Select>
       <div className="flex-1" />{can('inventory.opening') && <Button variant="secondary" onClick={() => setOpening(true)}><PackagePlus className="h-4 w-4" />Opening stock</Button>}</Toolbar>

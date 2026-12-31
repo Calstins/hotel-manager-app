@@ -4,7 +4,7 @@ import { twMerge } from 'tailwind-merge';
 import { Loader2, X, Inbox, Eye, EyeOff, Maximize2, Minimize2 } from 'lucide-react';
 import { useUI } from '@/lib/ui-state';
 import React from 'react';
-import { titleCase } from '@/lib/format';
+import { titleCase, naira, nairaShort } from '@/lib/format';
 
 export const cn = (...i: ClassValue[]) => twMerge(clsx(i));
 
@@ -87,20 +87,60 @@ export const Empty = ({ title, hint, action }: { title: string; hint?: string; a
 export const ErrorBox = ({ message, onRetry }: { message: string; onRetry?: () => void }) => (
   <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{message}{onRetry && <button className="ml-3 underline" onClick={onRetry}>Retry</button>}</div>);
 
+/** A money figure for a dashboard card: short when large (N898K, N1.25M), with the full amount shown on hover. */
+export function Money({ kobo }: { kobo: number | null | undefined }) {
+  const full = naira(kobo), short = nairaShort(kobo);
+  return <span title={short !== full ? full : undefined}>{short}</span>;
+}
 export function Stat({ label, value, sub, tone, icon }: { label: string; value: React.ReactNode; sub?: string; tone?: 'default' | 'good' | 'warn' | 'bad'; icon?: React.ReactNode }) {
   return (<Card className="p-4"><div className="flex items-start justify-between"><span className="text-xs font-medium uppercase tracking-wide text-ink-500">{label}</span>{icon && <span className="text-lagoon-600">{icon}</span>}</div>
     <div className={cn('mt-1 text-2xl font-semibold tabular-nums', tone === 'good' && 'text-ok', tone === 'warn' && 'text-warn', tone === 'bad' && 'text-danger')}>{value}</div>{sub && <div className="text-xs text-ink-500">{sub}</div>}</Card>);
 }
 
 export type Column<T> = { key: string; header: string; cell: (row: T) => React.ReactNode; align?: 'right' | 'center'; className?: string };
-export function DataTable<T>({ rows, columns, rowKey, onRowClick, empty, dense }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string; onRowClick?: (r: T) => void; empty?: React.ReactNode; dense?: boolean }) {
-  if (!rows.length) return <>{empty ?? <Empty title="Nothing to show yet" />}</>;
+const PAGE_SIZES = [10, 25, 50, 100];
+function readPageSize(): number { try { const v = Number(localStorage.getItem('hm.pageSize')); return PAGE_SIZES.includes(v) ? v : 25; } catch { return 25; } }
+
+/** Every list in the app. Long lists are split into pages (10 / 25 / 50 / 100 per page); short ones show no pager. */
+export function DataTable<T>({ rows, columns, rowKey, onRowClick, empty, dense, paginate = true }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string; onRowClick?: (r: T) => void; empty?: React.ReactNode; dense?: boolean; paginate?: boolean }) {
+  const [size, setSize] = React.useState<number>(readPageSize);
+  const [page, setPage] = React.useState(0);
+  const total = rows.length;
+  const pages = Math.max(1, Math.ceil(total / size));
+  // Go back to the first page when the list itself changes (a new search or filter), and never sit past the last page.
+  const firstKey = total ? rowKey(rows[0]) : '';
+  React.useEffect(() => { setPage(0); }, [total, firstKey]);
+  const cur = Math.min(page, pages - 1);
+  if (!total) return <>{empty ?? <Empty title="Nothing to show yet" />}</>;
+  const paged = paginate && total > PAGE_SIZES[0];
+  const view = paged ? rows.slice(cur * size, cur * size + size) : rows;
+  const from = cur * size + 1, to = Math.min(total, cur * size + size);
+  const pick = (n: number) => { setSize(n); setPage(0); try { localStorage.setItem('hm.pageSize', String(n)); } catch { /* ignore */ } };
+  const nums: (number | '...')[] = [];
+  for (let i = 0; i < pages; i++) if (i === 0 || i === pages - 1 || Math.abs(i - cur) <= 1) nums.push(i); else if (nums[nums.length - 1] !== '...') nums.push('...');
+  const btn = 'rounded-md border border-ink-200 px-2.5 py-1 text-xs font-medium text-ink-700 hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-40';
   return (
-    <div className="overflow-x-auto"><table className="w-full text-sm">
-      <thead><tr className="border-b border-ink-200 bg-ink-50 text-left text-[11px] uppercase tracking-wide text-ink-500">{columns.map((c) => <th key={c.key} className={cn('px-3 py-2 font-semibold', c.align === 'right' && 'text-right', c.align === 'center' && 'text-center')}>{c.header}</th>)}</tr></thead>
-      <tbody>{rows.map((r) => (<tr key={rowKey(r)} onClick={onRowClick ? () => onRowClick(r) : undefined} className={cn('border-b border-ink-100 last:border-0', onRowClick && 'cursor-pointer hover:bg-lagoon-50/50')}>
-        {columns.map((c) => <td key={c.key} className={cn(dense ? 'px-3 py-1.5' : 'px-3 py-2.5', c.align === 'right' && 'text-right tabular-nums', c.align === 'center' && 'text-center', c.className)}>{c.cell(r)}</td>)}</tr>))}</tbody>
-    </table></div>);
+    <div>
+      <div className="overflow-x-auto"><table className="w-full text-sm">
+        <thead><tr className="border-b border-ink-200 bg-ink-50 text-left text-[11px] uppercase tracking-wide text-ink-500">{columns.map((c) => <th key={c.key} className={cn('px-3 py-2 font-semibold', c.align === 'right' && 'text-right', c.align === 'center' && 'text-center')}>{c.header}</th>)}</tr></thead>
+        <tbody>{view.map((r) => (<tr key={rowKey(r)} onClick={onRowClick ? () => onRowClick(r) : undefined} className={cn('border-b border-ink-100 last:border-0', onRowClick && 'cursor-pointer hover:bg-lagoon-50/50')}>
+          {columns.map((c) => <td key={c.key} className={cn(dense ? 'px-3 py-1.5' : 'px-3 py-2.5', c.align === 'right' && 'text-right tabular-nums', c.align === 'center' && 'text-center', c.className)}>{c.cell(r)}</td>)}</tr>))}</tbody>
+      </table></div>
+      {paged && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 px-3 py-2 text-xs text-ink-500" data-testid="pager">
+          <div className="flex items-center gap-2">
+            <span>Showing {from}-{to} of {total}</span>
+            <label className="flex items-center gap-1">Rows per page
+              <select value={size} onChange={(e) => pick(Number(e.target.value))} className="rounded-md border border-ink-200 bg-white px-1 py-0.5 text-xs">{PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          </div>
+          {pages > 1 && (
+            <div className="flex items-center gap-1">
+              <button className={btn} disabled={cur === 0} onClick={() => setPage(cur - 1)}>Previous</button>
+              {nums.map((n, i) => n === '...' ? <span key={'e' + i} className="px-1">...</span> : <button key={n} onClick={() => setPage(n)} className={cn(btn, n === cur && 'border-lagoon-600 bg-lagoon-600 text-white hover:bg-lagoon-600')}>{n + 1}</button>)}
+              <button className={btn} disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>Next</button>
+            </div>)}
+        </div>)}
+    </div>);
 }
 
 export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: string; count?: number }[]; value: string; onChange: (id: string) => void }) {

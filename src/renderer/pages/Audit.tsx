@@ -5,7 +5,7 @@ import { useQuery } from '@/lib/hooks';
 import { dOnly, naira } from '@/lib/format';
 import { useAction, useAuth, useDialogs } from '@/lib/providers';
 import { useTab } from '@/lib/tabs';
-import { Badge, Button, Card, DataTable, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Stat, Tabs, Toolbar } from '@/components/ui';
+import { Badge, Button, Card, DataTable, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Money, Stat, Tabs, Toolbar } from '@/components/ui';
 import { addDays, localDate } from '@shared/dates';
 import { ReportsPage } from '@/pages/Reports';
 
@@ -20,7 +20,7 @@ function Overview() {
   const [to, setTo] = useState(localDate()); const [from, setFrom] = useState(addDays(localDate(), -6)); const q = useQuery(() => api('audit.overview', { from, to }), [from, to]); const o = q.data;
   return (<div className="space-y-4"><Card><Toolbar><Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field><Field label="To"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field></Toolbar></Card>
     {!o ? <Spinner /> : <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="Items to review" value={o.flagged_total} tone={o.flagged_total ? 'warn' : 'good'} icon={<ShieldAlert className="h-4 w-4" />} /><Stat label="Stock lost (damage, missing, wastage)" value={naira(o.stock_loss_kobo)} tone={o.stock_loss_kobo > 0 ? 'bad' : 'good'} /><Stat label="Stock counts done" value={o.counts.length} /><Stat label="Services revenue" value={naira(o.services.reduce((s: number, x: any) => s + x.total_kobo, 0))} /></div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="Items to review" value={o.flagged_total} tone={o.flagged_total ? 'warn' : 'good'} icon={<ShieldAlert className="h-4 w-4" />} /><Stat label="Stock lost (damage, missing, wastage)" value={<Money kobo={o.stock_loss_kobo} />} tone={o.stock_loss_kobo > 0 ? 'bad' : 'good'} /><Stat label="Stock counts done" value={o.counts.length} /><Stat label="Services revenue" value={naira(o.services.reduce((s: number, x: any) => s + x.total_kobo, 0))} /></div>
       <div className="grid gap-4 lg:grid-cols-2"><Card className="p-4"><div className="mb-2 font-medium">What needs a look</div>{o.by_action.length ? o.by_action.map((a: any) => <div key={a.action} className="flex justify-between border-b border-ink-100 py-1 text-sm"><span>{a.label}</span><b>{a.n}</b></div>) : <Empty title="Nothing flagged in this period" />}</Card>
         <Card className="p-4"><div className="mb-2 font-medium">Staff with the most flagged actions</div>{o.by_staff.length ? o.by_staff.map((a: any) => <div key={a.username} className="flex justify-between border-b border-ink-100 py-1 text-sm"><span>{a.username}</span><b>{a.n}</b></div>) : <Empty title="None" />}</Card></div>
       <Card className="p-4"><div className="mb-2 font-medium">Sales by outlet / price list</div><DataTable dense rows={o.sales} rowKey={(r: any) => r.outlet} empty={<Empty title="No paid orders" />} columns={[{ key: 'o', header: 'Outlet', cell: (r: any) => r.outlet }, { key: 'n', header: 'Orders', align: 'right', cell: (r: any) => r.orders }, { key: 'd', header: 'Discounts', align: 'right', cell: (r: any) => naira(r.discount) }, { key: 't', header: 'Net sales', align: 'right', cell: (r: any) => <b>{naira(r.net)}</b> }]} /></Card>

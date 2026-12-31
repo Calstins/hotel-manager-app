@@ -5,7 +5,7 @@ import { saveFile } from '@/lib/files';
 import { useQuery } from '@/lib/hooks';
 import { naira, dOnly } from '@/lib/format';
 import { useAction, useAuth, useDialogs, useToast } from '@/lib/providers';
-import { Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Spinner, Stat, cn } from '@/components/ui';
+import { Button, Card, Empty, ErrorBox, Field, Input, PageHeader, DataTable, Spinner, Stat, cn } from '@/components/ui';
 import { addDays, localDate, startOfMonth } from '@shared/dates';
 
 /** Pick one or several reports for one period; view them on screen, or download them together as a single PDF. */
@@ -41,6 +41,5 @@ export function ReportsPage() {
     {!reps ? (!err && <Card><Empty title="Pick reports and a period" hint="Tick as many reports as you need, then press View on screen or Download PDF." /></Card>) : <div className="space-y-6">{reps.map((rep) => <div key={rep.type} className="space-y-3">
       <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{rep.title}</h2><span className="text-sm text-ink-500">{dOnly(rep.from)} – {dOnly(rep.to)}</span></div>
       {rep.summary.length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{rep.summary.map((s: any) => <Stat key={s.label} label={s.label} value={s.value} />)}</div>}
-      <Card className="overflow-x-auto">{!rep.rows.length ? <Empty title="No data in this period" /> : <table className="w-full text-sm"><thead><tr className="border-b border-ink-200 bg-ink-50 text-left text-xs uppercase tracking-wide text-ink-500">{rep.columns.map((c: any) => <th key={c.key} className={`px-3 py-2 ${['money', 'int'].includes(c.type) ? 'text-right' : ''}`}>{c.label}</th>)}</tr></thead>
-        <tbody>{rep.rows.map((r: any, i: number) => <tr key={i} className="border-b border-ink-100 last:border-0">{rep.columns.map((c: any) => <td key={c.key} className={`px-3 py-2 ${['money', 'int'].includes(c.type) ? 'text-right tabular-nums' : ''}`}>{cell(c, r[c.key])}</td>)}</tr>)}</tbody></table>}</Card></div>)}</div>}</div>);
+      <Card>{!rep.rows.length ? <Empty title="No data in this period" /> : <DataTable dense rows={rep.rows.map((r: any, i: number) => ({ ...r, __i: i }))} rowKey={(r: any) => String(r.__i)} columns={rep.columns.map((c: any) => ({ key: c.key, header: c.label, align: ['money', 'int'].includes(c.type) ? 'right' as const : undefined, cell: (r: any) => cell(c, r[c.key]) }))} />}</Card></div>)}</div>}</div>);
 }

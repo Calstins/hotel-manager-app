@@ -1,6 +1,7 @@
-import { formatNaira, nairaToKobo } from '@shared/money';
-export { formatNaira, nairaToKobo };
+import { formatNaira, formatNairaCompact, nairaToKobo } from '@shared/money';
+export { formatNaira, formatNairaCompact, nairaToKobo };
 export const naira = (k: number | null | undefined) => formatNaira(k ?? 0);
+export const nairaShort = (k: number | null | undefined) => formatNairaCompact(k ?? 0);
 export const parseNaira = (v: string): number | null => { try { const k = nairaToKobo(v); return k; } catch { return null; } };
 export const koboToInput = (k: number | null | undefined) => (k == null ? '' : (k / 100).toFixed(2));
 export const dt = (iso?: string | null) => { if (!iso) return '—'; const d = new Date(iso); return isNaN(+d) ? iso : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
