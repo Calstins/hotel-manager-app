@@ -115,7 +115,7 @@ export class SyncEngine {
 
   private async pullAll(cloud: Cloud) {
     const db = this.store.db;
-    const page = cloud.pageSize ?? PAGE;
+    let page = cloud.pageSize ?? PAGE;
     let cursor = this.store.getState('pull_cursor') ?? EPOCH;
     let pullErrors = Number(this.store.getState('pull_errors') ?? 0);
     // The cloud sends rows in the order they were last changed, not the order they were created. A booking can therefore arrive before the room
@@ -124,8 +124,13 @@ export class SyncEngine {
     const isParentMissing = (e: any) => /FOREIGN KEY/i.test(String(e?.message ?? e));
     for (let guard = 0; guard < 1000; guard++) {
       const rows = await cloud.pull(cursor, page);
-      for (const pr of rows) {
-        if (pr.row.device_id === this.store.deviceId) continue;
+      // Parent tables first (guests and rooms before bookings), then the whole page in ONE transaction: a big first download is many times faster
+      // than one save per record, which matters on older computers. If anything in the page cannot be saved, the page is redone record by record.
+      const mine = rows.filter((pr) => pr.row.device_id !== this.store.deviceId)
+        .sort((a, b) => SYNC_TABLES.indexOf(a.table) - SYNC_TABLES.indexOf(b.table));
+      let pageDone = false;
+      if (mine.length > 1) { try { db.tx(() => { for (const pr of mine) this.applyRemote(pr.table, pr.row); }); pageDone = true; } catch { pageDone = false; } }
+      if (!pageDone) for (const pr of mine) {
         try { db.tx(() => this.applyRemote(pr.table, pr.row)); }
         catch (e: any) {
           if (isParentMissing(e)) { waiting.push({ table: pr.table, row: pr.row }); continue; }
@@ -133,7 +138,13 @@ export class SyncEngine {
         }
       }
       const next = rows.length ? rows[rows.length - 1].received_at : cursor;
-      const advanced = next > cursor; cursor = next;
+      const advanced = next > cursor;
+      // A full page whose last record has the same timestamp as the cursor: too many records share one moment. Ask for a bigger page instead of stopping silently.
+      if (!advanced && rows.length >= page) {
+        if (page < 3000) { page = Math.min(page * 2, 3000); continue; }
+        this.store.setState('last_error', 'The download could not move past a large batch of records saved at the same moment. Please contact support.'); pullErrors++;
+      }
+      cursor = next;
       this.store.setState('pull_cursor', cursor);
       if (rows.length < page || !advanced) break;
     }
@@ -152,10 +163,14 @@ export class SyncEngine {
   private applyRemote(table: SyncTable, row: Row) {
     const db = this.store.db;
     db.exec('PRAGMA defer_foreign_keys = ON');
-    const local = db.get(`SELECT version FROM ${table} WHERE id=?`, row.id);
+    const local = db.get(`SELECT version, device_id FROM ${table} WHERE id=?`, row.id);
     if (local && local.version >= row.version) return;
-    const dirty = db.get("SELECT 1 x FROM sync_queue WHERE table_name=? AND record_id=? AND status IN ('pending','failed','syncing','requires_review')", table, row.id);
-    if (dirty) return;
+    const open = "status IN ('pending','failed','syncing','requires_review')";
+    const dirty = db.get(`SELECT 1 x FROM sync_queue WHERE table_name=? AND record_id=? AND ${open}`, table, row.id);
+    // An untouched starter record (units, categories, stores that every new device creates for itself) must give way to the cloud's copy, which may have been changed since.
+    const pristineSeed = !!local && local.device_id === 'seed' && local.version === 1;
+    if (dirty && !pristineSeed) return;
+    if (dirty) db.run(`DELETE FROM sync_queue WHERE table_name=? AND record_id=? AND ${open}`, table, row.id);
     const cols = Object.keys(row);
     this.changeCount++;
     if (!local) db.run(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, ...cols.map((c) => row[c]));
