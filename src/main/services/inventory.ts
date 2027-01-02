@@ -296,7 +296,7 @@ export function listMovements(ctx: Ctx, f: { product_id?: string; location_id?: 
   if (f.from) { where.push('m.moved_date>=?'); args.push(f.from); }
   if (f.to) { where.push('m.moved_date<=?'); args.push(f.to); }
   if (a !== null) { where.push(`m.location_id IN (${inList(a)})`); args.push(...a); }
-  const rows = ctx.store.db.all(`SELECT m.*, p.name AS product_name, p.sku, u.abbr AS unit_abbr, l.name AS location_name, o.name AS other_location_name, us.full_name AS staff
+  const rows = ctx.store.db.all(`SELECT m.*, p.name AS product_name, p.sku, u.abbr AS unit_abbr, l.name AS location_name, o.name AS other_location_name, us.full_name AS staff_name
     FROM stock_movements m JOIN products p ON p.id=m.product_id JOIN units u ON u.id=p.unit_id JOIN locations l ON l.id=m.location_id LEFT JOIN locations o ON o.id=m.other_location_id JOIN users us ON us.id=m.moved_by
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY m.moved_at DESC, m.rowid DESC LIMIT ?`, ...args, Math.min(f.limit ?? 300, 2000));
   const q = f.q?.trim().toLowerCase();
